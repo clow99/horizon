@@ -1,4 +1,6 @@
 "use client";
+import { useProjectRepository, useWorkspaceMode } from "@/components/ProjectRepository";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import Image from "next/image";
 import { signOut } from "next-auth/react";
@@ -14,6 +16,8 @@ import { useTheme } from "@/components/ThemeProvider";
 
 export default function DashboardClient({ initialProjects, session }) {
   const router = useRouter();
+  const repository = useProjectRepository();
+  const { isDemo, dashboardHref, tableHref, profileHref } = useWorkspaceMode();
   const { theme, toggleTheme } = useTheme();
   const [projects, setProjects] = useState(initialProjects);
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
@@ -27,6 +31,38 @@ export default function DashboardClient({ initialProjects, session }) {
   const [deleteConfirmation, setDeleteConfirmation] = useState(null); // { projectId, projectName }
   const [isDeleting, setIsDeleting] = useState(false);
   const projectRefs = useRef({});
+  const deleteDialogRef = useRef(null);
+  useDialogFocus(deleteDialogRef, Boolean(deleteConfirmation), () => !isDeleting && setDeleteConfirmation(null));
+
+  // Prevent body scroll when delete confirmation modal is open
+  useEffect(() => {
+    if (deleteConfirmation || showNewProjectModal) {
+      // Store the current scroll position
+      const scrollY = window.scrollY;
+      document.body.style.position = "fixed";
+      document.body.style.top = `-${scrollY}px`;
+      document.body.style.width = "100%";
+      document.body.style.overflow = "hidden";
+    } else {
+      // Restore scroll position
+      const scrollY = document.body.style.top;
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.width = "";
+      document.body.style.overflow = "";
+      if (scrollY) {
+        window.scrollTo(0, parseInt(scrollY || "0") * -1);
+      }
+    }
+
+    // Cleanup function
+    return () => {
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.width = "";
+      document.body.style.overflow = "";
+    };
+  }, [deleteConfirmation, showNewProjectModal]);
 
   // Toast notification helper
   const showToast = useCallback((message, type = "error") => {
@@ -60,7 +96,7 @@ export default function DashboardClient({ initialProjects, session }) {
     setShowNewProjectModal(false);
 
     try {
-      const response = await fetch("/api/projects", {
+      const response = await repository.request("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(newProject),
@@ -75,7 +111,7 @@ export default function DashboardClient({ initialProjects, session }) {
       );
 
       // Refresh to get server state
-      router.refresh();
+      if (!isDemo) router.refresh();
     } catch (e) {
       console.error("Error creating project:", e);
       // Remove temporary project on error
@@ -95,7 +131,7 @@ export default function DashboardClient({ initialProjects, session }) {
       setDeleteConfirmation(null); // Close modal
 
       try {
-        const response = await fetch(`/api/projects/${projectId}`, {
+        const response = await repository.request(`/api/projects/${projectId}`, {
           method: "DELETE",
         });
 
@@ -103,7 +139,7 @@ export default function DashboardClient({ initialProjects, session }) {
 
         showToast("Project deleted successfully", "success");
         // Refresh to get server state
-        router.refresh();
+        if (!isDemo) router.refresh();
       } catch (e) {
         console.error("Error deleting project:", e);
         // Rollback on error
@@ -113,7 +149,7 @@ export default function DashboardClient({ initialProjects, session }) {
         setIsDeleting(false);
       }
     },
-    [projects, router, showToast]
+    [projects, router, showToast, repository, isDemo]
   );
 
   const updateProject = useCallback(
@@ -180,7 +216,7 @@ export default function DashboardClient({ initialProjects, session }) {
         let serverUpdate;
 
         if (taskUpdateMeta?.taskId) {
-          const response = await fetch(
+          const response = await repository.request(
             `/api/projects/${projectId}/tasks/${taskUpdateMeta.taskId}`,
             {
               method: "PATCH",
@@ -199,7 +235,7 @@ export default function DashboardClient({ initialProjects, session }) {
         } else {
           const payload = prepareProjectPayload(updatedProject);
 
-          const response = await fetch(`/api/projects/${projectId}`, {
+          const response = await repository.request(`/api/projects/${projectId}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
@@ -228,14 +264,14 @@ export default function DashboardClient({ initialProjects, session }) {
         showToast("Failed to update project. Please try again.", "error");
       }
     },
-    [showToast]
+    [showToast, repository]
   );
 
   // Save project order to server
   const saveProjectOrder = async (projectIds) => {
     setIsSavingOrder(true);
     try {
-      const response = await fetch("/api/projects/order", {
+      const response = await repository.request("/api/projects/order", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectOrder: projectIds }),
@@ -363,6 +399,16 @@ export default function DashboardClient({ initialProjects, session }) {
     }
   }, [projects, sortBy]);
 
+  const moveProject = async (projectId, direction) => {
+    const ordered = [...getSortedProjects];
+    const index = ordered.findIndex((project) => project.id === projectId);
+    const destination = index + direction;
+    if (index < 0 || destination < 0 || destination >= ordered.length) return;
+    [ordered[index], ordered[destination]] = [ordered[destination], ordered[index]];
+    setProjects(ordered.map((project, position) => ({ ...project, display_order: position })));
+    await saveProjectOrder(ordered.map((project) => project.id));
+    showToast(`${ordered[destination].name} moved ${direction < 0 ? "up" : "down"}`, "success");
+  };
   const handleDrop = async (e, targetProjectId) => {
     e.preventDefault();
     setDragOverProjectId(null);
@@ -470,13 +516,8 @@ export default function DashboardClient({ initialProjects, session }) {
   const getProjectsReadyForDeploy = () => {
     return projects.filter((p) => {
       const requiredTasks = p.tasks.filter((t) => t.required);
-      const completedRequired = requiredTasks.filter(
-        (t) => t.status === "Completed"
-      );
-      return (
-        requiredTasks.length > 0 &&
-        requiredTasks.length === completedRequired.length
-      );
+      const readinessTasks = requiredTasks.length ? requiredTasks : p.tasks;
+      return readinessTasks.length > 0 && readinessTasks.every((task) => task.status === "Completed");
     }).length;
   };
 
@@ -507,10 +548,10 @@ export default function DashboardClient({ initialProjects, session }) {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 dark:from-gray-900 dark:via-gray-800 dark:to-slate-900 flex flex-col">
-      <main className="flex-1">
+    <div className="hz-workspace min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 dark:from-gray-900 dark:via-gray-800 dark:to-slate-900 flex flex-col">
+      <main id="main-content" className="flex-1" tabIndex={-1}>
         {/* Professional Header */}
-        <header className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm sticky top-0 z-50">
+        <header className="hz-board-toolbar bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm sticky top-0 z-50">
           <div className="mx-auto px-6 py-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-6">
@@ -531,9 +572,9 @@ export default function DashboardClient({ initialProjects, session }) {
                     </svg>
                   </div>
                   <div>
-                    <h1 className="text-xl font-bold text-gray-900 dark:text-white">
+                    <p className="text-xl font-bold text-gray-900 dark:text-white">
                       Horizon
-                    </h1>
+                    </p>
                     <p className="text-xs text-gray-600 dark:text-gray-400">
                       Deployment Management
                     </p>
@@ -541,13 +582,13 @@ export default function DashboardClient({ initialProjects, session }) {
                 </div>
                 <nav className="flex gap-2">
                   <Link
-                    href="/dashboard"
+                    href={dashboardHref}
                     className="px-4 py-2 text-sm font-medium text-white bg-blue-600 dark:bg-blue-500 rounded-lg shadow-sm hover:bg-blue-700 dark:hover:bg-blue-600 transition-colors"
                   >
                     Dashboard
                   </Link>
                   <Link
-                    href="/table"
+                    href={tableHref}
                     className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
                   >
                     Table View
@@ -659,7 +700,7 @@ export default function DashboardClient({ initialProjects, session }) {
                           </div>
 
                           <Link
-                            href="/profile"
+                            href={profileHref}
                             onClick={() => setShowProfileMenu(false)}
                             className="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2 transition-colors"
                           >
@@ -676,12 +717,13 @@ export default function DashboardClient({ initialProjects, session }) {
                                 d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
                               />
                             </svg>
-                            Profile
+                            {isDemo ? "About Horizon" : "Profile"}
                           </Link>
                           <button
                             onClick={() => {
                               setShowProfileMenu(false);
-                              signOut({ callbackUrl: "/" });
+                              if (isDemo) window.location.assign("/");
+                              else signOut({ callbackUrl: "/" });
                             }}
                             className="w-full px-4 py-2 text-left text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2 transition-colors"
                           >
@@ -698,7 +740,7 @@ export default function DashboardClient({ initialProjects, session }) {
                                 d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
                               />
                             </svg>
-                            Sign Out
+                            {isDemo ? "Leave demo" : "Sign out"}
                           </button>
                         </div>
                       </>
@@ -711,222 +753,16 @@ export default function DashboardClient({ initialProjects, session }) {
         </header>
 
         <div className="mx-auto px-6 py-8">
-          {/* Enhanced Stats Cards with Progress Bars */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg transition-shadow">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                    Total Projects
-                  </p>
-                  <p className="text-3xl font-bold text-gray-900 dark:text-white mt-1">
-                    {projects.length}
-                  </p>
-                </div>
-                <div className="w-14 h-14 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center shadow-lg">
-                  <svg
-                    className="w-7 h-7 text-white"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
-                    />
-                  </svg>
-                </div>
-              </div>
-              <div className="flex items-center text-sm text-gray-600 dark:text-gray-400">
-                <svg
-                  className="w-4 h-4 text-blue-500 mr-1"
-                  fill="currentColor"
-                  viewBox="0 0 20 20"
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                Active deployments
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg transition-shadow">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                    Overall Progress
-                  </p>
-                  <p className="text-3xl font-bold text-gray-900 dark:text-white mt-1">
-                    {overallProgress}%
-                  </p>
-                </div>
-                <div className="w-14 h-14 bg-gradient-to-br from-green-500 to-green-600 rounded-xl flex items-center justify-center shadow-lg">
-                  <svg
-                    className="w-7 h-7 text-white"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                </div>
-              </div>
-              <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5">
-                <div
-                  className="bg-gradient-to-r from-green-500 to-green-600 h-2.5 rounded-full transition-all duration-500"
-                  style={{ width: `${overallProgress}%` }}
-                ></div>
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg transition-shadow">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                    Ready to Deploy
-                  </p>
-                  <p className="text-3xl font-bold text-gray-900 dark:text-white mt-1">
-                    {readyForDeploy}
-                  </p>
-                </div>
-                <div className="w-14 h-14 bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg">
-                  <svg
-                    className="w-7 h-7 text-white"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"
-                    />
-                  </svg>
-                </div>
-              </div>
-              <div className="flex items-center text-sm text-gray-600 dark:text-gray-400">
-                <svg
-                  className="w-4 h-4 text-purple-500 mr-1"
-                  fill="currentColor"
-                  viewBox="0 0 20 20"
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                All tasks complete
-              </div>
-            </div>
-
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg transition-shadow">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                    Tasks Completed
-                  </p>
-                  <p className="text-3xl font-bold text-gray-900 dark:text-white mt-1">
-                    {completedTasks}
-                    <span className="text-xl text-gray-400 dark:text-gray-500">
-                      /{totalTasks}
-                    </span>
-                  </p>
-                </div>
-                <div className="w-14 h-14 bg-gradient-to-br from-orange-500 to-orange-600 rounded-xl flex items-center justify-center shadow-lg">
-                  <svg
-                    className="w-7 h-7 text-white"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
-                    />
-                  </svg>
-                </div>
-              </div>
-              <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5">
-                <div
-                  className="bg-gradient-to-r from-orange-500 to-orange-600 h-2.5 rounded-full transition-all duration-500"
-                  style={{
-                    width:
-                      totalTasks > 0
-                        ? `${(completedTasks / totalTasks) * 100}%`
-                        : "0%",
-                  }}
-                ></div>
-              </div>
-            </div>
+          <div className="hz-release-heading">
+            <h1>Launch board</h1>
+            <button className="hz-button" onClick={() => setShowNewProjectModal(true)}>＋ New Project</button>
           </div>
-
-          {/* Quick Actions Bar */}
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-200 dark:border-gray-700 p-6 mb-8">
-            <div className="flex items-center justify-between flex-wrap gap-4">
-              <div>
-                <h2 className="text-lg font-bold text-gray-900 dark:text-white">
-                  Quick Actions
-                </h2>
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Manage your deployment projects
-                </p>
-              </div>
-              <div className="flex gap-3">
-                <button
-                  onClick={() => setShowNewProjectModal(true)}
-                  className="px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-semibold rounded-lg transition-all shadow-lg hover:shadow-xl transform hover:scale-105 flex items-center gap-2"
-                >
-                  <svg
-                    className="w-5 h-5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M12 4v16m8-8H4"
-                    />
-                  </svg>
-                  New Project
-                </button>
-                <Link
-                  href="/table"
-                  className="px-6 py-3 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 font-semibold rounded-lg transition-all border-2 border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500 flex items-center gap-2"
-                >
-                  <svg
-                    className="w-5 h-5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
-                    />
-                  </svg>
-                  Table View
-                </Link>
-              </div>
-            </div>
-          </div>
+          <dl className="hz-release-metrics" aria-label="Launch readiness">
+            <div><dt>Total Projects</dt><dd>{projects.length}</dd></div>
+            <div><dt>Overall Progress</dt><dd>{overallProgress}%</dd></div>
+            <div><dt>Ready to Deploy</dt><dd title="All required tasks complete">{readyForDeploy}</dd><span className="sr-only">All required tasks complete</span></div>
+            <div><dt>Tasks Completed</dt><dd>{completedTasks}<small>/{totalTasks}</small></dd></div>
+          </dl>
 
           {/* Projects Grid */}
           {projects.length === 0 ? (
@@ -1012,10 +848,10 @@ export default function DashboardClient({ initialProjects, session }) {
                       onChange={(e) => setSortBy(e.target.value)}
                       className="appearance-none bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg pl-4 pr-10 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                     >
-                      <option value="custom">🎯 Custom Order</option>
-                      <option value="deadline">📅 By Deadline</option>
-                      <option value="alpha">🔤 Alphabetical</option>
-                      <option value="completion">📊 By Completion</option>
+                      <option value="custom">Custom order</option>
+                      <option value="deadline"> By Deadline</option>
+                      <option value="alpha">Alphabetical</option>
+                      <option value="completion"> By Completion</option>
                     </select>
                     <svg
                       className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 dark:text-gray-400 pointer-events-none"
@@ -1034,28 +870,10 @@ export default function DashboardClient({ initialProjects, session }) {
                 </div>
               </div>
               {sortBy === "custom" && (
-                <div className="mb-4 p-3 bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 rounded-lg flex items-center gap-2 text-sm text-blue-800 dark:text-blue-300">
-                  <svg
-                    className="w-5 h-5 flex-shrink-0"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                  <span>
-                    <strong>Drag & drop</strong> projects to reorder them. Your
-                    custom order will be saved automatically.
-                  </span>
-                </div>
+                <p className="hz-sort-hint">Drag or use the arrows to change launch order.</p>
               )}
               <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-                {sortedProjects.map((project) => {
+                {sortedProjects.map((project, projectIndex) => {
                   const isDragging = draggedProjectId === project.id;
                   const isDragOver = dragOverProjectId === project.id;
 
@@ -1079,6 +897,13 @@ export default function DashboardClient({ initialProjects, session }) {
                           : ""
                       }`}
                     >
+                      {sortBy === "custom" && (
+                        <div className="hz-project-order" aria-label={`Reorder ${project.name}`}>
+                          <span>Launch {projectIndex + 1}</span>
+                          <button type="button" aria-label={`Move ${project.name} up`} disabled={projectIndex === 0 || isSavingOrder} onClick={() => moveProject(project.id, -1)}>↑</button>
+                          <button type="button" aria-label={`Move ${project.name} down`} disabled={projectIndex === sortedProjects.length - 1 || isSavingOrder} onClick={() => moveProject(project.id, 1)}>↓</button>
+                        </div>
+                      )}
                       <ProjectChecklist
                         project={project}
                         onUpdate={getUpdateCallback(project.id)}
@@ -1117,6 +942,7 @@ export default function DashboardClient({ initialProjects, session }) {
             onClick={() => !isDeleting && setDeleteConfirmation(null)}
           >
             <div
+              ref={deleteDialogRef} role="alertdialog" aria-modal="true" aria-label="Delete project" tabIndex={-1}
               className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-md w-full animate-in zoom-in-95 duration-200"
               onClick={(e) => e.stopPropagation()}
             >

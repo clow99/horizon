@@ -1,253 +1,123 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { signOut } from "next-auth/react";
 import ProfileClient from "../ProfileClient";
 
-jest.mock("next/image", () => (props) => (
-  <img alt={props.alt || ""} {...props} />
-));
-
+jest.mock("next/image", () => (props) => <img src={props.src} alt={props.alt} width={props.width} height={props.height}/>);
 const mockRouter = { refresh: jest.fn() };
-jest.mock("next/navigation", () => ({
-  useRouter: () => mockRouter,
-}));
-
+jest.mock("next/navigation", () => ({ useRouter: () => mockRouter }));
 jest.mock("next-auth/react", () => ({ signOut: jest.fn() }));
+jest.mock("next/link", () => ({ children, ...props }) => <a {...props}>{children}</a>);
+const mockToggleTheme = jest.fn();
+let mockTheme = "dark";
+jest.mock("@/components/ThemeProvider", () => ({ useTheme: () => ({ theme: mockTheme, toggleTheme: mockToggleTheme }) }));
+jest.mock("@/components/Footer", () => () => <footer>Footer</footer>);
 
-jest.mock("next/link", () => ({ children, ...props }) => (
-  <a {...props}>{children}</a>
-));
-
-jest.mock("@/components/ThemeProvider", () => ({
-  useTheme: () => ({ theme: "light", toggleTheme: jest.fn() }),
-}));
-
-jest.mock("@/components/Footer", () => () => (
-  <footer data-testid="footer">Footer</footer>
-));
-
-jest.mock("@/components/Toast", () => ({ message, type, onClose }) => (
-  <div data-testid="toast" onClick={onClose}>
-    {message}
-  </div>
-));
-
-const user = {
-  id: "user-1234",
-  name: "Taylor Tester",
-  email: "taylor@example.com",
-  created_at: "2024-03-01T12:00:00Z",
-  image: null,
-};
-
+const account = { id: "user-1234", name: "Taylor Tester", email: "taylor@example.com", created_at: "2024-03-01T12:00:00Z", image: null };
+const originalFetch = global.fetch;
 describe("ProfileClient", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    global.fetch = jest.fn();
+  beforeEach(() => { jest.clearAllMocks(); mockTheme = "dark"; global.fetch = jest.fn(); });
+  afterEach(() => { global.fetch = originalFetch; });
+
+  test("renders labelled account fields without exposing internal identifiers", () => {
+    render(<ProfileClient user={account}/>);
+    expect(screen.getByRole("textbox", { name: "Your name" })).toHaveValue(account.name);
+    expect(screen.getByRole("textbox", { name: "Email address" })).toHaveValue(account.email);
+    expect(screen.queryByText(account.id)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save your details/ })).toBeEnabled();
   });
-
-  afterEach(() => {
-    delete global.fetch;
-    jest.useRealTimers();
+  test("keeps the Google account email read-only", async () => {
+    const interaction = userEvent.setup(); render(<ProfileClient user={account}/>);
+    const email = screen.getByRole("textbox", { name: "Email address" });
+    expect(email).toHaveAttribute("readonly");
+    await interaction.type(email, "changed@example.com");
+    expect(email).toHaveValue(account.email);
   });
-
-  test("displays user profile information correctly", () => {
-    render(<ProfileClient user={user} />);
-
-    expect(screen.getAllByText(user.name).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(user.email).length).toBeGreaterThan(0);
-    expect(screen.getByText(user.id)).toBeInTheDocument();
+  test("shows the member month and year", () => {
+    render(<ProfileClient user={account}/>);
+    expect(screen.getByText(/since March 2024/)).toBeInTheDocument();
   });
-
-  test("displays member since date in correct format", () => {
-    render(<ProfileClient user={user} />);
-
-    const memberDate = new Date("2024-03-01T12:00:00Z");
-    const formattedDate = memberDate.toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
-
-    expect(screen.getByText(formattedDate)).toBeInTheDocument();
+  test("does not invent a member date when none is available", () => {
+    render(<ProfileClient user={{ ...account, created_at: null }}/>);
+    expect(screen.queryByText(/Part of your launch routine since/)).not.toBeInTheDocument();
   });
-
-  test("shows edit affordance button when not editing", () => {
-    render(<ProfileClient user={user} />);
-
-    const editButton = screen.getByRole("button", { name: /Edit Profile/i });
-    expect(editButton).toBeInTheDocument();
-    expect(editButton).not.toBeDisabled();
+  test("uses a decorative account avatar when provided", () => {
+    const { container } = render(<ProfileClient user={{ ...account, image: "https://example.com/avatar.jpg" }}/>);
+    const image = container.querySelector("img");
+    expect(image).toHaveAttribute("src", "https://example.com/avatar.jpg");
+    expect(image).toHaveAttribute("alt", "");
   });
-
-  test("enters edit mode and displays form fields", async () => {
-    const userEvents = userEvent.setup();
-    render(<ProfileClient user={user} />);
-
-    await userEvents.click(
-      screen.getByRole("button", { name: /Edit Profile/i })
-    );
-
-    const nameInput = screen.getByRole("textbox", { name: /Full Name/i });
-    expect(nameInput).toBeInTheDocument();
-    expect(nameInput).toHaveValue(user.name);
-
-    expect(
-      screen.getByRole("button", { name: /Save Changes/i })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /^Cancel$/i })
-    ).toBeInTheDocument();
+  test("provides an initial fallback without requesting an avatar", () => {
+    const { container } = render(<ProfileClient user={account}/>);
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("T")).toBeInTheDocument();
   });
-
-  test("validates profile edits before saving", async () => {
-    const userEvents = userEvent.setup();
-    render(<ProfileClient user={user} />);
-
-    await userEvents.click(
-      screen.getByRole("button", { name: /Edit Profile/i })
-    );
-    const nameInput = screen.getByRole("textbox", { name: /Full Name/i });
-    await userEvents.clear(nameInput);
-    await userEvents.click(
-      screen.getByRole("button", { name: /Save Changes/i })
-    );
-
-    expect(screen.getByText(/Name cannot be empty/i)).toBeInTheDocument();
+  test("rejects a whitespace-only name before making a request", async () => {
+    const interaction = userEvent.setup(); render(<ProfileClient user={account}/>);
+    await interaction.clear(screen.getByRole("textbox", { name: "Your name" }));
+    await interaction.type(screen.getByRole("textbox", { name: "Your name" }), "   ");
+    await interaction.click(screen.getByRole("button", { name: /Save your details/ }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a name before saving.");
     expect(global.fetch).not.toHaveBeenCalled();
   });
-
-  test("saves profile changes and refreshes router", async () => {
-    jest.useFakeTimers();
-    const userEvents = userEvent.setup({
-      advanceTimers: (delay) => jest.advanceTimersByTime(delay),
-    });
-
-    global.fetch.mockResolvedValue({ ok: true });
-
-    render(<ProfileClient user={user} />);
-
-    await userEvents.click(
-      screen.getByRole("button", { name: /Edit Profile/i })
-    );
-    const nameInput = screen.getByRole("textbox", { name: /Full Name/i });
-    await userEvents.clear(nameInput);
-    await userEvents.type(nameInput, "Taylor Updated");
-
-    await userEvents.click(
-      screen.getByRole("button", { name: /Save Changes/i })
-    );
-
-    expect(global.fetch).toHaveBeenCalledWith("/api/user/profile", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Taylor Updated" }),
-    });
-
-    await waitFor(() =>
-      expect(
-        screen.getByText(/Profile updated successfully!/i)
-      ).toBeInTheDocument()
-    );
-
-    jest.advanceTimersByTime(1000);
+  test("saves a trimmed name using the existing API and announces success", async () => {
+    const interaction = userEvent.setup(); global.fetch.mockResolvedValue({ ok: true });
+    render(<ProfileClient user={account}/>);
+    await interaction.clear(screen.getByRole("textbox", { name: "Your name" }));
+    await interaction.type(screen.getByRole("textbox", { name: "Your name" }), "  Taylor Updated  ");
+    await interaction.click(screen.getByRole("button", { name: /Save your details/ }));
+    expect(global.fetch).toHaveBeenCalledWith("/api/user/profile", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Taylor Updated" }) });
+    expect(await screen.findByRole("status")).toHaveTextContent("Your profile has been updated.");
     expect(mockRouter.refresh).toHaveBeenCalledTimes(1);
-
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("textbox", { name: /Full Name/i })
-      ).not.toBeInTheDocument()
-    );
   });
-
-  test("handles profile update API failure gracefully", async () => {
-    const userEvents = userEvent.setup();
-    global.fetch.mockResolvedValue({
-      ok: false,
-      text: jest.fn().mockResolvedValue("Server error"),
-    });
-
-    render(<ProfileClient user={user} />);
-
-    await userEvents.click(
-      screen.getByRole("button", { name: /Edit Profile/i })
-    );
-    const nameInput = screen.getByRole("textbox", { name: /Full Name/i });
-    await userEvents.clear(nameInput);
-    await userEvents.type(nameInput, "New Name");
-
-    await userEvents.click(
-      screen.getByRole("button", { name: /Save Changes/i })
-    );
-
-    await waitFor(() =>
-      expect(
-        screen.getByText(/Failed to update profile. Please try again./i)
-      ).toBeInTheDocument()
-    );
-
+  test("retains edits after a server failure and permits retry", async () => {
+    const interaction = userEvent.setup(); global.fetch.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true });
+    render(<ProfileClient user={account}/>);
+    const name = screen.getByRole("textbox", { name: "Your name" });
+    await interaction.clear(name); await interaction.type(name, "Updated name");
+    await interaction.click(screen.getByRole("button", { name: /Save your details/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be saved");
+    expect(name).toHaveValue("Updated name"); expect(mockRouter.refresh).not.toHaveBeenCalled();
+    await interaction.click(screen.getByRole("button", { name: /Save your details/ }));
+    expect(await screen.findByRole("status")).toHaveTextContent("has been updated");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+  test("announces a network failure without refreshing saved account data", async () => {
+    const interaction = userEvent.setup(); global.fetch.mockRejectedValue(new Error("offline"));
+    render(<ProfileClient user={account}/>);
+    await interaction.click(screen.getByRole("button", { name: /Save your details/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("previous details are unchanged");
     expect(mockRouter.refresh).not.toHaveBeenCalled();
   });
-
-  test("cancels profile edits and reverts changes", async () => {
-    const userEvents = userEvent.setup();
-    render(<ProfileClient user={user} />);
-
-    await userEvents.click(
-      screen.getByRole("button", { name: /Edit Profile/i })
-    );
-    const nameInput = screen.getByRole("textbox", { name: /Full Name/i });
-    await userEvents.clear(nameInput);
-    await userEvents.type(nameInput, "New Name");
-
-    await userEvents.click(screen.getByRole("button", { name: /^Cancel$/i }));
-
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.getAllByText(user.name).length).toBeGreaterThan(0);
+  test("prevents duplicate submissions while a save is pending", async () => {
+    const interaction = userEvent.setup(); let finish;
+    global.fetch.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    render(<ProfileClient user={account}/>);
+    await interaction.click(screen.getByRole("button", { name: /Save your details/ }));
+    expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Your name" })).toBeDisabled();
+    await act(async () => { finish({ ok: true }); });
+    await waitFor(() => expect(screen.getByRole("button", { name: /Save your details/ })).toBeEnabled());
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
-
-  test("disables form buttons while saving", async () => {
-    jest.useFakeTimers();
-    const userEvents = userEvent.setup({
-      advanceTimers: (delay) => jest.advanceTimersByTime(delay),
-    });
-
-    global.fetch.mockImplementation(
-      () =>
-        new Promise((resolve) => setTimeout(() => resolve({ ok: true }), 100))
-    );
-
-    render(<ProfileClient user={user} />);
-
-    await userEvents.click(
-      screen.getByRole("button", { name: /Edit Profile/i })
-    );
-    const nameInput = screen.getByRole("textbox", { name: /Full Name/i });
-    await userEvents.clear(nameInput);
-    await userEvents.type(nameInput, "New Name");
-
-    const saveButton = screen.getByRole("button", { name: /Save Changes/i });
-    const cancelButton = screen.getByRole("button", { name: /^Cancel$/i });
-
-    await userEvents.click(saveButton);
-
-    // During save, buttons should be disabled
-    expect(saveButton).toBeDisabled();
-    expect(cancelButton).toBeDisabled();
+  test("reset returns unsaved changes to the account name without a request", async () => {
+    const interaction = userEvent.setup(); render(<ProfileClient user={account}/>);
+    const name = screen.getByRole("textbox", { name: "Your name" });
+    await interaction.clear(name); await interaction.type(name, "Unsaved name");
+    await interaction.click(screen.getByRole("button", { name: "Reset changes" }));
+    expect(name).toHaveValue(account.name); expect(global.fetch).not.toHaveBeenCalled();
   });
-
-  test("displays user avatar when provided", () => {
-    const userWithImage = { ...user, image: "https://example.com/avatar.jpg" };
-    render(<ProfileClient user={userWithImage} />);
-
-    const avatar = screen.getByAltText(userWithImage.name || "User avatar");
-    expect(avatar).toBeInTheDocument();
-    expect(avatar.src).toContain("avatar.jpg");
+  test.each([["dark", "After hours", "Switch to light"], ["light", "Daylight", "Switch to dark"]])("shows %s theme state and switches through the theme provider", async (theme,label,button) => {
+    mockTheme = theme; const interaction = userEvent.setup(); render(<ProfileClient user={account}/>);
+    expect(screen.getByText(label)).toBeInTheDocument();
+    await interaction.click(screen.getByRole("button", { name: `${button} ↗` }));
+    expect(mockToggleTheme).toHaveBeenCalledTimes(1); expect(global.fetch).not.toHaveBeenCalled();
   });
-
-  test("handles null created_at date gracefully", () => {
-    const userWithoutDate = { ...user, created_at: null };
-    render(<ProfileClient user={userWithoutDate} />);
-
-    expect(screen.getByText("N/A")).toBeInTheDocument();
+  test("sign-out returns to the public website", async () => {
+    const interaction = userEvent.setup(); render(<ProfileClient user={account}/>);
+    await interaction.click(screen.getByRole("button", { name: "Sign out ↗" }));
+    expect(signOut).toHaveBeenCalledWith({ callbackUrl: "/" });
   });
 });

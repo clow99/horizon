@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import {
   getProjectTypes,
   createTasksFromProjectType,
@@ -53,6 +54,38 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate }) {
 
   const projectTypes = getProjectTypes();
   const projectNameInputId = "create-project-name";
+
+  // Prevent body scroll when modal is open
+  useEffect(() => {
+    const isAnyModalOpen = isOpen || deleteTaskConfirmation !== null;
+
+    if (isAnyModalOpen) {
+      // Store the current scroll position
+      const scrollY = window.scrollY;
+      document.body.style.position = "fixed";
+      document.body.style.top = `-${scrollY}px`;
+      document.body.style.width = "100%";
+      document.body.style.overflow = "hidden";
+    } else {
+      // Restore scroll position
+      const scrollY = document.body.style.top;
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.width = "";
+      document.body.style.overflow = "";
+      if (scrollY) {
+        window.scrollTo(0, parseInt(scrollY || "0") * -1);
+      }
+    }
+
+    // Cleanup function
+    return () => {
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.width = "";
+      document.body.style.overflow = "";
+    };
+  }, [isOpen, deleteTaskConfirmation]);
 
   const handleSelectType = (typeId) => {
     setSelectedType(typeId);
@@ -137,19 +170,24 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate }) {
     onClose();
   };
 
+  const dialogRef = useRef(null);
+  const confirmationRef = useRef(null);
+  useDialogFocus(dialogRef, isOpen, handleClose);
+  useDialogFocus(confirmationRef, Boolean(deleteTaskConfirmation), () => setDeleteTaskConfirmation(null));
+
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-200">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="create-project-heading" tabIndex={-1} className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Modal Header */}
-        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-6 sticky top-0 z-10">
+        <div className="bg-slate-900 p-6 sticky top-0 z-10">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-2xl font-bold text-white">
+              <h2 id="create-project-heading" className="text-2xl font-bold text-white">
                 {step === 1 ? "Create New Project" : "Customize Tasks"}
               </h2>
-              <p className="text-blue-100 text-sm mt-1">
+              <p className="text-amber-200 text-sm mt-1">
                 {step === 1
                   ? "Choose a project type to get started"
                   : "Add, edit, or remove tasks before creating your project"}
@@ -158,7 +196,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate }) {
             <button
               onClick={handleClose}
               className="text-white hover:bg-white/20 rounded-lg p-2 transition-colors"
-              title="Close"
+              title="Close" aria-label="Close dialog"
             >
               <svg
                 className="w-6 h-6"
@@ -390,7 +428,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate }) {
                       <button
                         onClick={handleAddTask}
                         disabled={!newTask.name.trim()}
-                        className="flex-1 px-3 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-semibold rounded-lg shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+                        className="flex-1 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm"
                       >
                         Add Task
                       </button>
@@ -655,7 +693,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate }) {
           {step === 2 && (
             <button
               onClick={handleCreate}
-              className="flex-1 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-medium rounded-lg transition-colors shadow-sm flex items-center justify-center gap-2"
+              className="flex-1 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-medium rounded-lg transition-colors shadow-sm flex items-center justify-center gap-2"
             >
               <svg
                 className="w-5 h-5"
@@ -683,6 +721,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate }) {
           onClick={() => setDeleteTaskConfirmation(null)}
         >
           <div
+            ref={confirmationRef} role="alertdialog" aria-modal="true" aria-labelledby="remove-template-task-heading" tabIndex={-1}
             className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-md w-full animate-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
@@ -704,7 +743,7 @@ export default function CreateProjectModal({ isOpen, onClose, onCreate }) {
                   </svg>
                 </div>
                 <div>
-                  <h3 className="text-xl font-bold text-white">Remove Task</h3>
+                  <h3 id="remove-template-task-heading" className="text-xl font-bold text-white">Remove Task</h3>
                   <p className="text-orange-100 text-sm mt-0.5">
                     Remove from template
                   </p>

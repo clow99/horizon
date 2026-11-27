@@ -262,7 +262,3 @@ Tables are created automatically on first database connection.
 - Check existing [GitHub Issues](link-to-repo)
 - Review test files for usage examples
 - Check `/openspec` directory for architecture documentation
-
-
-
-

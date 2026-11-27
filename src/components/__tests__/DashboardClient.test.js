@@ -403,4 +403,25 @@ describe("DashboardClient", () => {
       expect(projectItems.length).toBeGreaterThan(0);
     });
   });
+
+  test("supports keyboard-accessible project ordering and persists the new order", async () => {
+    global.fetch.mockResolvedValue({ ok: true });
+    const user = userEvent.setup();
+    render(<DashboardClient initialProjects={baseProjects} session={session} />);
+    expect(screen.getAllByTestId(/^checklist-/).map((item) => item.textContent)).toEqual(["Beta", "Alpha"]);
+    await user.click(screen.getByRole("button", { name: "Move Alpha up" }));
+    expect(screen.getAllByTestId(/^checklist-/).map((item) => item.textContent)).toEqual(["Alpha", "Beta"]);
+    expect(global.fetch).toHaveBeenCalledWith("/api/projects/order", expect.objectContaining({ body: JSON.stringify({ projectOrder: ["alpha", "beta"] }) }));
+  });
+
+  test("readiness falls back to all tasks and never treats an empty project as ready", () => {
+    render(<DashboardClient initialProjects={[
+      { id: "empty", name: "Empty", tasks: [] },
+      { id: "blocked", name: "Blocked", tasks: [{ id: "blocked-task", status: "Blocked" }] },
+      { id: "finished", name: "Finished", tasks: [{ id: "finished-task", status: "Completed" }] },
+    ]} session={session} />);
+    const readyCard = screen.getByText(/Ready to Deploy/i).closest("div");
+    expect(within(readyCard).getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("All required tasks complete")).toBeInTheDocument();
+  });
 });

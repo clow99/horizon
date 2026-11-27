@@ -1,105 +1,26 @@
 "use client";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-const ThemeContext = createContext({
-  theme: "light",
-  toggleTheme: () => {},
-});
-
+const ThemeContext = createContext({ theme: "dark", toggleTheme: () => {} });
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState(() => {
-    // Initialize from localStorage on the client side
-    if (typeof window !== "undefined") {
-      const savedTheme = localStorage.getItem("theme");
-      return savedTheme === "dark" || savedTheme === "light"
-        ? savedTheme
-        : "light";
-    }
-    return "light";
-  });
-  const [mounted, setMounted] = useState(false);
-
-  // Set mounted flag after first render
+  const [theme, setTheme] = useState("dark");
   useEffect(() => {
-    setMounted(true);
+    let saved = "dark";
+    try { const value = localStorage.getItem("theme"); if (value === "light" || value === "dark") saved = value; } catch {}
+    setTheme(saved);
+    document.documentElement.classList.toggle("dark", saved === "dark");
+    document.documentElement.classList.toggle("light", saved === "light");
   }, []);
-
-  // Sync theme with localStorage and document class
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const savedTheme = localStorage.getItem("theme");
-      console.log("ThemeProvider mounted, savedTheme:", savedTheme);
-
-      if (savedTheme === "dark" || savedTheme === "light") {
-        setTheme(savedTheme);
-        if (savedTheme === "dark") {
-          document.documentElement.classList.add("dark");
-        } else {
-          document.documentElement.classList.remove("dark");
-        }
-        console.log(
-          "Applied saved theme:",
-          savedTheme,
-          "HTML classes:",
-          document.documentElement.className
-        );
-      } else {
-        // Check system preference if no saved theme
-        const prefersDark = window.matchMedia(
-          "(prefers-color-scheme: dark)"
-        ).matches;
-        const initialTheme = prefersDark ? "dark" : "light";
-        setTheme(initialTheme);
-        if (prefersDark) {
-          document.documentElement.classList.add("dark");
-        } else {
-          document.documentElement.classList.remove("dark");
-        }
-        // Save the initial preference
-        localStorage.setItem("theme", initialTheme);
-        console.log(
-          "Applied system theme:",
-          initialTheme,
-          "HTML classes:",
-          document.documentElement.className
-        );
-      }
-    }
+  const toggleTheme = useCallback(() => {
+    setTheme(previous => {
+      const next = previous === "dark" ? "light" : "dark";
+      document.documentElement.classList.toggle("dark", next === "dark");
+      document.documentElement.classList.toggle("light", next === "light");
+      try { localStorage.setItem("theme", next); } catch {}
+      return next;
+    });
   }, []);
-
-  const toggleTheme = () => {
-    const newTheme = theme === "light" ? "dark" : "light";
-    console.log("Toggling theme from", theme, "to", newTheme);
-    setTheme(newTheme);
-    localStorage.setItem("theme", newTheme);
-
-    if (newTheme === "dark") {
-      document.documentElement.classList.add("dark");
-      console.log("Added dark class to html element");
-    } else {
-      document.documentElement.classList.remove("dark");
-      console.log("Removed dark class from html element");
-    }
-
-    console.log("HTML classes:", document.documentElement.className);
-  };
-
-  // Prevent flash of wrong theme
-  if (!mounted) {
-    return <>{children}</>;
-  }
-
-  return (
-    <ThemeContext.Provider value={{ theme, toggleTheme }}>
-      {children}
-    </ThemeContext.Provider>
-  );
+  const value = useMemo(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
-
-export function useTheme() {
-  const context = useContext(ThemeContext);
-  if (!context) {
-    throw new Error("useTheme must be used within ThemeProvider");
-  }
-  return context;
-}
+export function useTheme() { return useContext(ThemeContext); }

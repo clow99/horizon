@@ -1,4 +1,5 @@
 "use client";
+import { useProjectRepository } from "@/components/ProjectRepository";
 import { useState, useRef, useCallback, useMemo, useEffect } from "react";
 import TableView from "@/components/TableView";
 import Toast from "@/components/Toast";
@@ -14,6 +15,7 @@ const normalizeProject = (project = {}) => ({
 });
 
 export default function TableClient({ initialProjects, session }) {
+  const repository = useProjectRepository();
   const { theme, toggleTheme } = useTheme();
   const [projects, setProjects] = useState(() =>
     (initialProjects || []).map(normalizeProject)
@@ -97,6 +99,7 @@ export default function TableClient({ initialProjects, session }) {
         );
       }
 
+      await new Promise((resolve) => setTimeout(resolve, 0));
       if (!updatedProject) {
         console.error("Failed to create updatedProject, aborting");
         return;
@@ -129,7 +132,7 @@ export default function TableClient({ initialProjects, session }) {
               "Making task-specific API call to:",
               `/api/projects/${projectId}/tasks/${taskUpdateMeta.taskId}`
             );
-            response = await fetch(
+            response = await repository.request(
               `/api/projects/${projectId}/tasks/${taskUpdateMeta.taskId}`,
               {
                 method: "PATCH",
@@ -145,7 +148,7 @@ export default function TableClient({ initialProjects, session }) {
             );
             payload = prepareProjectPayload(updatedProject);
 
-            response = await fetch(`/api/projects/${projectId}`, {
+            response = await repository.request(`/api/projects/${projectId}`, {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(payload),
@@ -223,13 +226,13 @@ export default function TableClient({ initialProjects, session }) {
 
       return updatePromise;
     },
-    [showToast]
+    [showToast, repository]
   );
 
   const saveProjectOrder = useCallback(
     async (projectIds) => {
       try {
-        const response = await fetch("/api/projects/order", {
+        const response = await repository.request("/api/projects/order", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ projectOrder: projectIds }),
@@ -248,7 +251,7 @@ export default function TableClient({ initialProjects, session }) {
         );
       }
     },
-    [showToast]
+    [showToast, repository]
   );
 
   const reorderProjects = useCallback(
@@ -322,7 +325,7 @@ export default function TableClient({ initialProjects, session }) {
 
     setIsLoadingArchived(true);
     try {
-      const response = await fetch("/api/projects?archived=only");
+      const response = await repository.request("/api/projects?archived=only");
       if (!response.ok) {
         throw new Error("Failed to load archived projects");
       }
@@ -348,7 +351,7 @@ export default function TableClient({ initialProjects, session }) {
     } finally {
       setIsLoadingArchived(false);
     }
-  }, [archivedLoaded, isLoadingArchived, showToast]);
+  }, [archivedLoaded, isLoadingArchived, showToast, repository]);
 
   useEffect(() => {
     if (showArchived && !archivedLoaded) {

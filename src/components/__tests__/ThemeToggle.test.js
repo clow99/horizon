@@ -22,6 +22,6 @@ describe("ThemeToggle", () => {
 
     // Button should be present
     const button = screen.getByRole("button");
-    expect(button).toHaveClass("theme-toggle");
+    expect(button).toHaveAccessibleName(/theme/i);
   });
 });

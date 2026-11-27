@@ -1,4 +1,6 @@
 "use client";
+import { useProjectRepository, useWorkspaceMode } from "@/components/ProjectRepository";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useState, useMemo, useEffect, useRef, memo } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -121,6 +123,8 @@ function TableView({
   onRestoreProject,
   isLoadingArchived = false,
 }) {
+  const repository = useProjectRepository();
+  const { isDemo, dashboardHref, tableHref, profileHref } = useWorkspaceMode();
   const { theme, toggleTheme } = useTheme();
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [groupBy, setGroupBy] = useState("category"); // 'task' or 'category'
@@ -140,6 +144,8 @@ function TableView({
 
   // Custom task creation modal state
   const [showCustomTaskModal, setShowCustomTaskModal] = useState(false);
+  const customTaskDialogRef = useRef(null);
+  useDialogFocus(customTaskDialogRef, showCustomTaskModal, () => setShowCustomTaskModal(false));
   const [customTaskName, setCustomTaskName] = useState("");
   const [customTaskDescription, setCustomTaskDescription] = useState("");
   const [customTaskCategory, setCustomTaskCategory] =
@@ -714,7 +720,16 @@ function TableView({
     });
 
     // Save the new order to the server
-    await saveProjectOrder(newProjects.map((p) => p.id));
+    if (!onReorderProjects) await saveProjectOrder(newProjects.map((p) => p.id));
+  };
+
+  const moveTableProject = (projectId, direction) => {
+    const ordered = [...projects];
+    const index = ordered.findIndex((project) => project.id === projectId);
+    const destination = index + direction;
+    if (showArchived || index < 0 || destination < 0 || destination >= ordered.length) return;
+    [ordered[index], ordered[destination]] = [ordered[destination], ordered[index]];
+    onReorderProjects?.(ordered);
   };
 
   const handleDragEnd = () => {
@@ -748,7 +763,7 @@ function TableView({
     setIsSavingOrder(true);
     setHasManualOrder(true); // Mark that user has manually reordered
     try {
-      const response = await fetch("/api/projects/order", {
+      const response = await repository.request("/api/projects/order", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectOrder: projectIds }),
@@ -780,8 +795,8 @@ function TableView({
       }
     });
 
-    // Count completed + blocked as "done" for percentage calculation
-    const done = completed + blocked;
+    // A blocker remains unfinished work.
+    const done = completed;
 
     return {
       total,
@@ -814,7 +829,7 @@ function TableView({
 
   if (totalProjectsCount === 0) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 dark:from-gray-900 dark:via-gray-800 dark:to-slate-900 flex items-center justify-center p-8">
+      <div className="hz-workspace min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 dark:from-gray-900 dark:via-gray-800 dark:to-slate-900 flex items-center justify-center p-8">
         <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-12 text-center max-w-md">
           <div className="bg-gray-100 dark:bg-gray-700 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4">
             <svg
@@ -838,7 +853,7 @@ function TableView({
             Create some projects first to use the table view
           </p>
           <Link
-            href="/"
+            href={dashboardHref}
             className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-6 rounded-lg transition-colors"
           >
             <svg
@@ -862,7 +877,7 @@ function TableView({
   }
 
   return (
-    <div className="bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 dark:from-gray-900 dark:via-gray-800 dark:to-slate-900 flex flex-col">
+    <div className="hz-workspace bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 dark:from-gray-900 dark:via-gray-800 dark:to-slate-900 flex flex-col">
       <div className="flex-1 min-h-screen">
         {/* Professional Header (matches Landing Page) */}
         <header className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm sticky top-0 z-50">
@@ -896,13 +911,13 @@ function TableView({
                 </div>
                 <nav className="flex gap-2">
                   <Link
-                    href="/dashboard"
+                    href={dashboardHref}
                     className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
                   >
                     Dashboard
                   </Link>
                   <Link
-                    href="/table"
+                    href={tableHref}
                     className="px-4 py-2 text-sm font-medium text-white bg-blue-600 dark:bg-blue-500 rounded-lg shadow-sm hover:bg-blue-700 dark:hover:bg-blue-600 transition-colors"
                   >
                     Table View
@@ -1247,7 +1262,7 @@ function TableView({
                           </button>
 
                           <Link
-                            href="/profile"
+                            href={profileHref}
                             onClick={() => setShowProfileMenu(false)}
                             className="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2 transition-colors"
                           >
@@ -1264,12 +1279,13 @@ function TableView({
                                 d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
                               />
                             </svg>
-                            Profile
+                            {isDemo ? "About Horizon" : "Profile"}
                           </Link>
                           <button
                             onClick={() => {
                               setShowProfileMenu(false);
-                              signOut({ callbackUrl: "/" });
+                              if (isDemo) window.location.assign("/");
+                              else signOut({ callbackUrl: "/" });
                             }}
                             className="w-full px-4 py-2 text-left text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2 transition-colors"
                           >
@@ -1286,7 +1302,7 @@ function TableView({
                                 d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
                               />
                             </svg>
-                            Sign Out
+                            {isDemo ? "Leave demo" : "Sign out"}
                           </button>
                         </div>
                       </>
@@ -1296,6 +1312,10 @@ function TableView({
               </div>
             </div>
 
+            <div className="hz-table-collections" role="group" aria-label="Project collection">
+              <button type="button" aria-pressed={!showArchived} onClick={onShowActive}>Active projects ({activeProjectsCount})</button>
+              <button type="button" aria-pressed={showArchived} onClick={onShowArchived}>Archived projects ({archivedProjectsCount})</button>
+            </div>
             {/* Enhanced Filters Section */}
             <div className="mx-auto px-6">
               <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-700">
@@ -1483,7 +1503,8 @@ function TableView({
         </header>
 
         {/* Simplified Table */}
-        <div className="mx-auto p-3">
+        <div id="main-content" role="main" tabIndex={-1} className="mx-auto p-3">
+          <h1 className="sr-only">Launch readiness table</h1>
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 overflow-hidden">
             {visibleProjects.length === 0 ? (
               <div className="p-8 text-center text-sm text-gray-600 dark:text-gray-400">
@@ -1583,6 +1604,10 @@ function TableView({
                                   </svg>
                                 </div>
 
+                                <div className="hz-table-project-actions">
+                                  {!showArchived && <><button type="button" aria-label={`Move ${project.name} left`} disabled={projects.findIndex((item) => item.id === project.id) === 0} onClick={() => moveTableProject(project.id, -1)}>←</button><button type="button" aria-label={`Move ${project.name} right`} disabled={projects.findIndex((item) => item.id === project.id) === projects.length - 1} onClick={() => moveTableProject(project.id, 1)}>→</button></>}
+                                  <button type="button" aria-label={`${showArchived ? "Restore" : "Archive"} ${project.name}`} onClick={() => showArchived ? onRestoreProject?.(project.id) : onArchiveProject?.(project.id)}>{showArchived ? "Restore" : "Archive"}</button>
+                                </div>
                                 {/* Drop zone indicators */}
                                 {isDragOver && (
                                   <>
@@ -2017,7 +2042,7 @@ function TableView({
       {/* Custom Task Modal */}
       {showCustomTaskModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto border border-gray-200 dark:border-gray-700">
+          <div ref={customTaskDialogRef} role="dialog" aria-modal="true" aria-label="Add custom task" tabIndex={-1} className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto border border-gray-200 dark:border-gray-700">
             {/* Modal Header */}
             <div className="sticky top-0 bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-4 border-b border-gray-200 dark:border-gray-700 rounded-t-xl">
               <div className="flex items-center justify-between">

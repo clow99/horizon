@@ -1,0 +1,1 @@
+export default function robots() { return { rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/dashboard", "/table", "/profile", "/demo"] }, sitemap: "https://horizon-tasks.com/sitemap.xml" }; }

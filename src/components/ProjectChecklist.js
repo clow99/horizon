@@ -1,5 +1,7 @@
 "use client";
-import { useState, useRef, memo } from "react";
+import { useProjectRepository } from "@/components/ProjectRepository";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useState, useRef, useEffect, memo } from "react";
 import { prepareProjectPayload } from "@/lib/client/prepareProjectPayload";
 import { PROJECT_TYPES } from "@/config/projectTypes";
 
@@ -30,6 +32,7 @@ const categoryColors = {
 };
 
 function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
+  const repository = useProjectRepository();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [showCardMenu, setShowCardMenu] = useState(false); // Dropdown on card
@@ -44,6 +47,14 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
     target_date: project.target_date || "",
   });
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const taskDialogRef = useRef(null);
+  const editDialogRef = useRef(null);
+  const deleteProjectDialogRef = useRef(null);
+  const deleteTaskDialogRef = useRef(null);
+  useDialogFocus(taskDialogRef, isModalOpen, () => updateModalState(false));
+  useDialogFocus(editDialogRef, isEditModalOpen, () => cancelEdit());
+  useDialogFocus(deleteProjectDialogRef, deleteProjectConfirmation, () => setDeleteProjectConfirmation(false));
+  useDialogFocus(deleteTaskDialogRef, Boolean(deleteTaskConfirmation), () => setDeleteTaskConfirmation(null));
   const [showNotesFor, setShowNotesFor] = useState(null);
   const [showAddTaskForm, setShowAddTaskForm] = useState(false);
   const [showMenuFor, setShowMenuFor] = useState(null); // Track which task's menu is open
@@ -56,6 +67,47 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
     category: "Infrastructure",
     status: "Not Started",
   });
+
+  // Prevent body scroll when any modal is open
+  useEffect(() => {
+    const isAnyModalOpen =
+      isModalOpen ||
+      isEditModalOpen ||
+      deleteProjectConfirmation ||
+      deleteTaskConfirmation !== null;
+
+    if (isAnyModalOpen) {
+      // Store the current scroll position
+      const scrollY = window.scrollY;
+      document.body.style.position = "fixed";
+      document.body.style.top = `-${scrollY}px`;
+      document.body.style.width = "100%";
+      document.body.style.overflow = "hidden";
+    } else {
+      // Restore scroll position
+      const scrollY = document.body.style.top;
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.width = "";
+      document.body.style.overflow = "";
+      if (scrollY) {
+        window.scrollTo(0, parseInt(scrollY || "0") * -1);
+      }
+    }
+
+    // Cleanup function
+    return () => {
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.width = "";
+      document.body.style.overflow = "";
+    };
+  }, [
+    isModalOpen,
+    isEditModalOpen,
+    deleteProjectConfirmation,
+    deleteTaskConfirmation,
+  ]);
 
   // Helper to update modal state and notify parent
   const updateModalState = (isOpen) => {
@@ -204,7 +256,7 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
       let serverUpdate;
 
       if (useTaskEndpoint && persistedTaskId && targetTask?.id) {
-        const response = await fetch(
+        const response = await repository.request(
           `/api/projects/${project.id}/tasks/${targetTask.id}`,
           {
             method: "PATCH",
@@ -222,7 +274,7 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
         serverUpdate = await response.json();
       } else {
         const payload = prepareProjectPayload(updatedProject);
-        const response = await fetch(`/api/projects/${project.id}`, {
+        const response = await repository.request(`/api/projects/${project.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -313,8 +365,8 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
     (t) => t.status === "Blocked"
   ).length;
   const totalTasks = tasksWithOptimisticUpdates.length;
-  // Count completed + blocked as "done" for percentage calculation
-  const doneTasks = completedTasks + blockedTasks;
+  // Blocked tasks are unfinished and must not inflate readiness.
+  const doneTasks = completedTasks;
   const progressPercentage =
     totalTasks > 0 ? (doneTasks / totalTasks) * 100 : 0;
 
@@ -343,17 +395,17 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
     <>
       {/* Project Card - Clickable to open modal */}
       <div
-        className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-200 dark:border-gray-700 overflow-hidden hover:shadow-lg transition-all duration-300 relative group"
+        className="hz-project-sheet relative group"
         data-testid={`project-card-${project.id}`}
       >
         {/* Template Badge - Top right */}
         {project.project_type && PROJECT_TYPES[project.project_type] && (
           <div className="absolute top-3 right-14 z-10 pointer-events-none">
             <div
-              className="text-xs px-2.5 py-1 rounded-md bg-blue-500/90 backdrop-blur-sm border border-blue-400/50 text-white flex items-center gap-1.5 shadow-md font-medium"
+              className="hz-project-type"
               title={`Template: ${PROJECT_TYPES[project.project_type].name}`}
             >
-              <span>{PROJECT_TYPES[project.project_type].icon}</span>
+
               <span>
                 {PROJECT_TYPES[project.project_type].name.split(" ")[0]}
               </span>
@@ -369,7 +421,7 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
               setShowCardMenu(!showCardMenu);
             }}
             className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-white transition-colors"
-            title="Project Options"
+            title="Project options" aria-label={`Options for ${project.name}`} aria-expanded={showCardMenu}
           >
             <svg
               className="w-5 h-5"
@@ -471,10 +523,12 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
         {/* Project Header - Clickable */}
         <div
           onClick={() => updateModalState(true)}
-          className="bg-gradient-to-r from-slate-800 to-slate-900 p-6 cursor-pointer"
+          role="button" tabIndex={0} aria-label={`Open ${project.name} checklist`}
+          onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); updateModalState(true); } }}
+          className="hz-project-face cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
         >
           <div className="flex items-start justify-between mb-4">
-            <div className="flex items-start gap-4 flex-1">
+            <div className="flex items-start gap-3 flex-1 min-w-0">
               <div className="text-white p-2">
                 <svg
                   className="w-6 h-6"
@@ -491,8 +545,8 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
                 </svg>
               </div>
 
-              <div className="flex-1">
-                <h2 className="text-2xl font-bold text-white mb-2">
+              <div className="flex-1 min-w-0">
+                <h2 className="text-xl font-bold text-white mb-2 break-words leading-snug">
                   {project.name}
                 </h2>
 
@@ -500,7 +554,7 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
                   {project.description || "No description"}
                 </p>
 
-                <div className="flex items-center gap-4 mt-3">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3">
                   <div className="flex items-center gap-2 text-blue-300 text-sm">
                     <svg
                       className="w-4 h-4"
@@ -572,9 +626,9 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
                 )}
               </span>
             </div>
-            <div className="bg-slate-700 rounded-full h-3 overflow-hidden">
+            <div className="hz-task-meter">
               <div
-                className="bg-gradient-to-r from-green-400 to-emerald-500 h-full transition-all duration-500 ease-out rounded-full"
+                className="hz-task-meter-fill"
                 style={{ width: `${progressPercentage}%` }}
               />
             </div>
@@ -589,6 +643,7 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
           onClick={() => updateModalState(false)}
         >
           <div
+            ref={taskDialogRef} role="dialog" aria-modal="true" aria-label={`${project.name} checklist`} tabIndex={-1}
             className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
@@ -607,7 +662,7 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
                         setShowModalMenu(!showModalMenu);
                       }}
                       className="text-white hover:bg-slate-700 rounded-lg p-2 transition-colors"
-                      title="Project Options"
+                      title="Project options" aria-label={`Options for ${project.name}`} aria-expanded={showCardMenu}
                     >
                       <svg
                         className="w-6 h-6"
@@ -929,32 +984,19 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
                               <input
                                 type="checkbox"
                                 checked={task.status === "Completed"}
-                                readOnly
+                                aria-label={`${task.status === "Completed" ? "Mark incomplete" : "Complete"}: ${task.name}`}
+                                onChange={(event) => {
+                                  const isCompleted = event.target.checked;
+                                  updateTask(task.id, {
+                                    status: isCompleted ? "Completed" : "Not Started",
+                                    completed_at: isCompleted ? new Date().toISOString() : null,
+                                  }, { useTaskEndpoint: true });
+                                }}
                                 disabled={task.status === "Blocked"}
                                 className="sr-only peer"
                               />
                               <div
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  // Prevent checking/unchecking if blocked
-                                  if (task.status !== "Blocked") {
-                                    const isCompleted =
-                                      task.status !== "Completed";
-                                    updateTask(
-                                      task.id,
-                                      {
-                                        status: isCompleted
-                                          ? "Completed"
-                                          : "Not Started",
-                                        completed_at: isCompleted
-                                          ? new Date().toISOString()
-                                          : null,
-                                      },
-                                      { useTaskEndpoint: true }
-                                    );
-                                  }
-                                }}
-                                className={`w-5 h-5 border-2 rounded flex items-center justify-center transition-all ${
+                                aria-hidden="true" className={`w-5 h-5 border-2 rounded flex items-center justify-center transition-all peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400 peer-focus-visible:ring-offset-2 ${
                                   task.status === "Completed"
                                     ? "bg-blue-600 border-blue-600"
                                     : task.status === "Blocked"
@@ -1201,6 +1243,7 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
           onClick={cancelEdit}
         >
           <div
+            ref={editDialogRef} role="dialog" aria-modal="true" aria-label="Edit project" tabIndex={-1}
             className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1234,11 +1277,11 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
             <div className="p-6 space-y-6">
               {/* Project Name */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                <label htmlFor={`project-name-${project.id}`} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   Project Name <span className="text-red-500">*</span>
                 </label>
                 <input
-                  type="text"
+                  id={`project-name-${project.id}`} type="text"
                   value={editFormData.name}
                   onChange={(e) =>
                     setEditFormData({ ...editFormData, name: e.target.value })
@@ -1342,7 +1385,7 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
           onClick={() => setDeleteProjectConfirmation(false)}
         >
           <div
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-md w-full animate-in zoom-in-95 duration-200"
+            ref={deleteProjectDialogRef} role="alertdialog" aria-modal="true" aria-label="Delete project" tabIndex={-1} className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-md w-full animate-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-gradient-to-r from-red-600 to-red-700 p-6 rounded-t-xl">
@@ -1449,7 +1492,7 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
           onClick={() => setDeleteTaskConfirmation(null)}
         >
           <div
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-md w-full animate-in zoom-in-95 duration-200"
+            ref={deleteTaskDialogRef} role="alertdialog" aria-modal="true" aria-label="Delete task" tabIndex={-1} className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-md w-full animate-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-gradient-to-r from-orange-600 to-red-600 p-6 rounded-t-xl">
