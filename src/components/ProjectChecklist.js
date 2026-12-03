@@ -573,15 +573,8 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
                   </div>
 
                   <div
-                    className={`flex items-center gap-2 text-sm px-3 py-1 rounded-full ${
-                      daysUntilTarget === null
-                        ? "bg-gray-500 text-white"
-                        : daysUntilTarget < 0
-                        ? "bg-red-500 text-white"
-                        : daysUntilTarget < 7
-                        ? "bg-yellow-500 text-gray-900"
-                        : "bg-green-500 text-white"
-                    }`}
+                    className="hz-due-chip flex items-center gap-2 text-sm px-3 py-1 rounded-full"
+                    data-due={daysUntilTarget === null ? "unknown" : daysUntilTarget < 0 ? "overdue" : daysUntilTarget < 7 ? "soon" : "scheduled"}
                   >
                     <svg
                       className="w-4 h-4"
@@ -626,11 +619,17 @@ function ProjectChecklist({ project, onUpdate, onDelete, onModalStateChange }) {
                 )}
               </span>
             </div>
-            <div className="hz-task-meter">
+            <div className="hz-task-meter" aria-hidden="true">
               <div
                 className="hz-task-meter-fill"
                 style={{ width: `${progressPercentage}%` }}
               />
+              {blockedTasks > 0 && (
+                <div
+                  className="hz-task-meter-blocked"
+                  style={{ width: `${(blockedTasks / totalTasks) * 100}%` }}
+                />
+              )}
             </div>
           </div>
         </div>

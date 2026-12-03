@@ -614,7 +614,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .hz-project-face h2 { font-weight: 550; font-size: 1.15rem; letter-spacing: -.035em; }
 .hz-project-face > div:first-child > div > div:first-child:has(> svg) { display: none; }
 .hz-project-type { color: var(--hz-subtle); font: 500 10px/1.4 var(--font-geist-mono), monospace; letter-spacing: .08em; text-transform: uppercase; }
-.hz-task-meter { height: 5px; background: var(--hz-line); }
+.hz-task-meter { position: relative; height: 5px; background: var(--hz-line); }
 .hz-task-meter-fill { height: 100%; background: var(--hz-accent); }
 
 .hz-sort-hint { margin: -4px 0 12px; color: var(--hz-muted); font-size: 12px; }
@@ -638,3 +638,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
   .hz-release-metrics dt { min-height: 2.5em; font-size: 10px; line-height: 1.25; }
   .hz-release-metrics dd { font-size: 24px; }
 }
+
+.hz-task-meter-blocked { position: absolute; inset: 0 0 0 auto; background: repeating-linear-gradient(135deg, #f5b56b 0 3px, #815020 3px 5px); }
+
+.hz-due-chip { color: #172b22; background: #c6e3ce; }
+.hz-due-chip[data-due="soon"] { color: #44320b; background: #ffe3a1; }
+.hz-due-chip[data-due="overdue"] { color: #56262b; background: #f4c7c9; }
+.hz-due-chip[data-due="unknown"] { color: #353944; background: #dedfe4; }
