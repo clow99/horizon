@@ -107,3 +107,18 @@ test("a blocked storage API still allows local editing and reset", async ({ page
   const restored = await openChecklist(page);
   await expect(restored.getByRole("checkbox").first()).toBeChecked();
 });
+
+test("phone matrix switches projects and preserves an edited status on reload", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/demo/table");
+  const project = page.getByLabel("Project", { exact: true });
+  await project.selectOption({ label: "Ledgerly Billing API" });
+  const statuses = page.getByRole("combobox", { name: /^Status of .+ in Ledgerly Billing API$/ });
+  const status = statuses.first();
+  const label = await status.getAttribute("aria-label");
+  await status.selectOption("Blocked");
+  await page.reload();
+  await project.selectOption({ label: "Ledgerly Billing API" });
+  await expect(page.getByRole("combobox", { name: label, exact: true })).toHaveValue("Blocked");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});

@@ -4,6 +4,7 @@ import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useState, useMemo, useEffect, useRef, memo } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import styles from "./task-matrix.module.css";
 import { signOut } from "next-auth/react";
 import Footer from "@/components/Footer";
 import { useTheme } from "@/components/ThemeProvider";
@@ -32,21 +33,6 @@ const categoryColors = {
     "bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-700",
   Deployment:
     "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 border-green-200 dark:border-green-700",
-};
-
-// Get darker header colors based on category
-const getCategoryHeaderColor = (category) => {
-  const colorMap = {
-    Infrastructure: "bg-blue-600",
-    Security: "bg-red-600",
-    Monitoring: "bg-purple-600",
-    DevOps: "bg-indigo-600",
-    Testing: "bg-yellow-600",
-    Marketing: "bg-pink-600",
-    Legal: "bg-orange-600",
-    Deployment: "bg-green-600",
-  };
-  return colorMap[category] || "bg-indigo-600";
 };
 
 // Get active filter button colors based on category
@@ -154,6 +140,7 @@ function TableView({
     new Set()
   );
   const [isAddingCustomTask, setIsAddingCustomTask] = useState(false);
+  const [compactProjectId, setCompactProjectId] = useState("");
   const [currentPage, setCurrentPage] = useState(0);
   const [projectsPerPage, setProjectsPerPage] = useState(6);
   const [isClient, setIsClient] = useState(false);
@@ -238,6 +225,15 @@ function TableView({
   const startIndex = currentPage * effectiveProjectsPerPage;
   const endIndex = startIndex + effectiveProjectsPerPage;
   const paginatedProjects = visibleProjects.slice(startIndex, endIndex);
+  const compactProject = paginatedProjects.find((project) => String(project.id) === compactProjectId) ?? paginatedProjects[0];
+
+  function chooseCompactProject(event) {
+    const id = event.target.value;
+    const index = visibleProjects.findIndex((project) => String(project.id) === id);
+    if (index < 0) return;
+    setCompactProjectId(id);
+    setCurrentPage(Math.floor(index / effectiveProjectsPerPage));
+  }
 
   // Reset to first page if current page is out of bounds
   useEffect(() => {
@@ -880,10 +876,10 @@ function TableView({
     <div className="hz-workspace bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 dark:from-gray-900 dark:via-gray-800 dark:to-slate-900 flex flex-col">
       <div className="flex-1 min-h-screen">
         {/* Professional Header (matches Landing Page) */}
-        <header className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm sticky top-0 z-50">
+        <header className={`${styles.toolbar} bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm sticky top-0 z-50`}>
           <div className="mx-auto px-6 pt-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-6">
+            <div className={`${styles.toolbarRow} flex items-center justify-between`}>
+              <div className={`${styles.navigation} flex items-center gap-6`}>
                 <div className="flex items-center gap-3">
                   <div className="bg-gradient-to-br from-blue-500 to-indigo-600 p-2 rounded-lg shadow-md">
                     <svg
@@ -925,7 +921,7 @@ function TableView({
                 </nav>
               </div>
 
-              <div className="flex items-center gap-4">
+              <div className={`${styles.controls} flex items-center gap-4`}>
                 {/* Compact Stats */}
                 <div className="flex items-center gap-3 text-sm bg-gray-50 dark:bg-gray-700 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-600">
                   <div className="relative">
@@ -962,7 +958,7 @@ function TableView({
                           className="fixed inset-0 z-10"
                           onClick={() => setShowProjectDropdown(false)}
                         />
-                        <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-20">
+                        <div className={`${styles.projectMenu} absolute right-0 mt-2 w-64 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-20`}>
                           <div className="flex items-center justify-between px-4 py-2 border-b border-gray-100 dark:border-gray-700">
                             <span className="text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 tracking-wide">
                               Select projects
@@ -1156,6 +1152,8 @@ function TableView({
                 {session?.user && (
                   <div className="relative">
                     <button
+                      aria-label={`Account menu for ${session.user.name || "user"}`}
+                      aria-expanded={showProfileMenu}
                       onClick={() => setShowProfileMenu(!showProfileMenu)}
                       className="flex items-center gap-3 bg-gray-50 dark:bg-gray-700 px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
                     >
@@ -1320,6 +1318,7 @@ function TableView({
             <div className="mx-auto px-6">
               <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-700">
                 <button
+                  aria-expanded={showFilters}
                   onClick={() => setShowFilters(!showFilters)}
                   className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white mb-2 group"
                 >
@@ -1348,7 +1347,7 @@ function TableView({
                   </div>
                   <span>Filter & Group</span>
                   {(selectedCategory !== "all" || groupBy === "category") && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold">
+                    <span className={styles.filterSummary}>
                       {selectedCategory !== "all" && selectedCategory}
                       {selectedCategory !== "all" &&
                         groupBy === "category" &&
@@ -1504,7 +1503,17 @@ function TableView({
 
         {/* Simplified Table */}
         <div id="main-content" role="main" tabIndex={-1} className="mx-auto p-3">
-          <h1 className="sr-only">Launch readiness table</h1>
+          <div className={styles.heading}>
+            <h1>Launch readiness table</h1>
+            {compactProject && (
+              <div className={styles.projectChoice}>
+                <label htmlFor="matrix-project">Project</label>
+                <select id="matrix-project" value={String(compactProject.id)} onChange={chooseCompactProject}>
+                  {visibleProjects.map((project) => <option key={project.id} value={String(project.id)}>{project.name}</option>)}
+                </select>
+              </div>
+            )}
+          </div>
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 overflow-hidden">
             {visibleProjects.length === 0 ? (
               <div className="p-8 text-center text-sm text-gray-600 dark:text-gray-400">
@@ -1517,25 +1526,20 @@ function TableView({
                 No tasks match the current filters for the selected projects.
               </div>
             ) : (
-              groupedTasks.map((group, groupIdx) => (
+              groupedTasks.map((group) => (
                 <div key={group.category}>
                   {groupBy === "category" && (
-                    <div
-                      className={`${getCategoryHeaderColor(
-                        group.category
-                      )} px-3 py-2 border-b`}
-                    >
-                      <h2 className="text-sm font-bold text-white">
-                        {group.category}
-                      </h2>
+                    <div className={styles.category}>
+                      <h2>{group.category}</h2>
+                      <span>{group.tasks.length} {group.tasks.length === 1 ? "task" : "tasks"}</span>
                     </div>
                   )}
 
                   <div className="overflow-x-auto">
-                    <table className="w-full">
+                    <table className={`${styles.matrix} w-full`} aria-label={group.category}>
                       <thead>
                         <tr className="bg-gray-800 dark:bg-gray-900 border-b border-gray-700 dark:border-gray-600">
-                          <th className="px-3 py-2 text-left text-xs font-semibold text-white w-80 sticky left-0 bg-gray-800 dark:bg-gray-900 z-10 border-r border-gray-700 dark:border-gray-600">
+                          <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-white w-80 sticky left-0 bg-gray-800 dark:bg-gray-900 z-10 border-r border-gray-700 dark:border-gray-600">
                             Task
                           </th>
                           {paginatedProjects.map((project, idx) => {
@@ -1550,6 +1554,8 @@ function TableView({
                             return (
                               <th
                                 key={project.id}
+                                scope="col"
+                                data-current={project.id === compactProject?.id}
                                 ref={(el) =>
                                   (projectRefs.current[project.id] = el)
                                 }
@@ -1604,10 +1610,6 @@ function TableView({
                                   </svg>
                                 </div>
 
-                                <div className="hz-table-project-actions">
-                                  {!showArchived && <><button type="button" aria-label={`Move ${project.name} left`} disabled={projects.findIndex((item) => item.id === project.id) === 0} onClick={() => moveTableProject(project.id, -1)}>←</button><button type="button" aria-label={`Move ${project.name} right`} disabled={projects.findIndex((item) => item.id === project.id) === projects.length - 1} onClick={() => moveTableProject(project.id, 1)}>→</button></>}
-                                  <button type="button" aria-label={`${showArchived ? "Restore" : "Archive"} ${project.name}`} onClick={() => showArchived ? onRestoreProject?.(project.id) : onArchiveProject?.(project.id)}>{showArchived ? "Restore" : "Archive"}</button>
-                                </div>
                                 {/* Drop zone indicators */}
                                 {isDragOver && (
                                   <>
@@ -1665,6 +1667,10 @@ function TableView({
                                     </div>
                                   </div>
                                 </div>
+                                <div className="hz-table-project-actions">
+                                  {!showArchived && <><button type="button" aria-label={`Move ${project.name} left`} disabled={projects.findIndex((item) => item.id === project.id) === 0} onClick={() => moveTableProject(project.id, -1)}>←</button><button type="button" aria-label={`Move ${project.name} right`} disabled={projects.findIndex((item) => item.id === project.id) === projects.length - 1} onClick={() => moveTableProject(project.id, 1)}>→</button></>}
+                                  <button type="button" aria-label={`${showArchived ? "Restore" : "Archive"} ${project.name}`} onClick={() => showArchived ? onRestoreProject?.(project.id) : onArchiveProject?.(project.id)}>{showArchived ? "Restore" : "Archive"}</button>
+                                </div>
                               </th>
                             );
                           })}
@@ -1688,8 +1694,8 @@ function TableView({
                                   : "bg-gray-50 dark:bg-gray-700/50"
                               } hover:bg-blue-50 dark:hover:bg-blue-900/20 group/row`}
                             >
-                              <td
-                                className={`px-3 py-2 border-r border-gray-200 dark:border-gray-700 sticky left-0 ${
+                              <th scope="row"
+                                className={`px-3 py-2 text-left font-normal border-r border-gray-200 dark:border-gray-700 sticky left-0 ${
                                   isEvenRow
                                     ? "bg-white dark:bg-gray-800"
                                     : "bg-gray-50 dark:bg-gray-700/50"
@@ -1701,7 +1707,7 @@ function TableView({
                                 <div className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">
                                   {taskTemplate.description}
                                 </div>
-                                <div className="flex items-center gap-2 mt-1">
+                                {groupBy !== "category" && <div className="flex items-center gap-2 mt-1">
                                   <span
                                     className={`inline-block text-xs px-1.5 py-0.5 rounded border font-medium ${
                                       categoryColors[taskTemplate.category] ||
@@ -1710,8 +1716,9 @@ function TableView({
                                   >
                                     {taskTemplate.category}
                                   </span>
-                                </div>
-                              </td>
+                                </div>}
+                                <span className={styles.rowTotal}>{stats.completed}/{stats.total} complete across projects</span>
+                              </th>
 
                               {paginatedProjects.map((project) => {
                                 const task = findTaskInProject(
@@ -1731,6 +1738,7 @@ function TableView({
                                   return (
                                     <td
                                       key={project.id}
+                                      data-current={project.id === compactProject?.id}
                                       className="px-2 py-2 text-center border-r border-gray-200 dark:border-gray-700"
                                     >
                                       <button
@@ -1742,6 +1750,7 @@ function TableView({
                                         }
                                         disabled={isUpdating || isAdding}
                                         className="text-xs text-gray-400 dark:text-gray-500 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-50 transition-colors"
+                                        aria-label={`Add ${taskTemplate.name} to ${project.name}`}
                                         title={
                                           isAdding
                                             ? "Adding task..."
@@ -1757,6 +1766,7 @@ function TableView({
                                 return (
                                   <td
                                     key={project.id}
+                                    data-current={project.id === compactProject?.id}
                                     className="px-2 py-2 border-r border-gray-200 dark:border-gray-700 group relative"
                                   >
                                     {isConfirmingDelete ? (
@@ -1799,6 +1809,7 @@ function TableView({
                                             <label className="cursor-pointer group">
                                               <div className="relative">
                                                 <input
+                                                  aria-label={`Mark ${task.name} complete in ${project.name}`}
                                                   type="checkbox"
                                                   checked={
                                                     task.status === "Completed"
@@ -1900,6 +1911,7 @@ function TableView({
                                           <div className="flex-1 min-w-0">
                                             {/* Status Dropdown */}
                                             <select
+                                              aria-label={`Status of ${task.name} in ${project.name}`}
                                               value={task.status}
                                               onChange={(e) => {
                                                 const nextStatus =
@@ -1959,13 +1971,14 @@ function TableView({
                                             isUpdating || isDeletingTask
                                           }
                                           className="absolute top-0.5 right-0.5 opacity-0 group-hover:opacity-100 transition-opacity px-1 py-0.5 text-[9px] rounded bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 disabled:opacity-30"
+                                          aria-label={`Remove ${task.name} from ${project.name}`}
                                           title={
                                             isDeletingTask
                                               ? "Another deletion in progress"
                                               : "Remove this task from this project"
                                           }
                                         >
-                                          ✕
+                                          <span aria-hidden="true">×</span><span className={styles.removeText}> Remove</span>
                                         </button>
                                       </>
                                     )}

@@ -1,0 +1,51 @@
+.heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem; margin: .5rem 0 1rem; }
+.heading h1 { margin: 0; color: var(--hz-ink); font-size: clamp(1.35rem, 3vw, 2rem); line-height: 1.15; font-weight: 600; letter-spacing: -.04em; }
+.projectChoice, .rowTotal, .removeText { display: none; }
+.category { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; padding: .55rem .85rem; border-block: 1px solid var(--hz-line); border-inline-start: 3px solid var(--hz-accent); background: var(--hz-panel-2); color: var(--hz-ink); }
+.category h2 { font-size: .95rem; font-weight: 650; }
+.category span, .filterSummary { font-size: .75rem; font-weight: 600; }
+.category span { color: var(--hz-muted); }
+.filterSummary { border: 1px solid var(--hz-line); border-radius: .3rem; padding: .1rem .4rem; background: var(--hz-panel); color: var(--hz-ink); }
+.matrix button[aria-label^="Add "] { padding: .3rem .65rem; border: 1px dashed var(--hz-line); border-radius: .3rem; color: var(--hz-muted); }
+.matrix { font-variant-numeric: tabular-nums; }
+.matrix thead th { vertical-align: bottom; }
+.matrix thead th[data-current] { vertical-align: middle; }
+.matrix :is(button, select, input):focus-visible, .projectChoice select:focus-visible { outline: 2px solid var(--hz-accent); outline-offset: 2px; }
+
+@media (max-width: 1050px) {
+  .toolbar { position: static; }
+  .toolbarRow, .controls, .navigation { flex-wrap: wrap; gap: .5rem; min-width: 0; }
+  .toolbarRow { align-items: start; }
+}
+@media (max-width: 700px) {
+  .toolbar > div { padding: .625rem .75rem 0; }
+  .toolbarRow { display: grid; }
+  .navigation { justify-content: space-between; gap: .3rem; }
+  .navigation nav { gap: .125rem; }
+  .navigation nav a { padding: .55rem .4rem; }
+  .navigation p { display: none; }
+  .controls { justify-content: space-between; }
+  .controls > div:has(> select[id="projectsPerPage"]) { display: none; }
+  .controls > div:first-child { padding: .35rem .5rem; gap: .35rem; font-size: .8rem; }
+  .controls > div:first-child p { display: none; }
+  .controls button[aria-label^="Account menu"] { padding: .25rem; min-width: 44px; min-height: 44px; justify-content: center; }
+  .controls button[aria-label^="Account menu"] > span, .controls button[aria-label^="Account menu"] > svg { display: none; }
+  .projectMenu { left: 0; right: auto; max-width: calc(100vw - 2rem); }
+  .toolbar button[aria-expanded] { min-height: 40px; }
+  .heading { display: grid; margin: .375rem 0 .75rem; }
+  .projectChoice { display: flex; align-items: center; gap: .625rem; font-size: .875rem; font-weight: 600; }
+  .projectChoice select { flex: 1; min-width: 0; min-height: 44px; padding: .35rem .6rem; border: 1px solid var(--hz-line); border-radius: .3rem; color: var(--hz-ink); background: var(--hz-panel); font: inherit; }
+  .matrix { table-layout: fixed; border-collapse: collapse; width: 100%; }
+  .matrix [data-current="false"], .matrix tr > :last-child { display: none; }
+  .matrix tr > :first-child { position: static; width: 48%; overflow-wrap: anywhere; }
+  .matrix tr > [data-current="true"] { position: relative; min-width: 0; max-width: none; width: 52%; padding: .5rem; }
+  .matrix thead th, .matrix tbody th { vertical-align: top; }
+  .matrix thead th:first-child { vertical-align: middle; }
+  .matrix tbody th { padding: .7rem; }
+  .rowTotal { display: block; margin-top: .4rem; color: var(--hz-muted); font-size: .75rem; line-height: 1.35; }
+  .matrix td select { min-width: 0; min-height: 44px; }
+  .matrix td:has(select) > div > div { min-width: 0; }
+  .matrix td button { min-height: 36px; }
+  .removeText { display: inline; }
+  .matrix td button[aria-label^="Remove "] { position: static; opacity: 1; min-height: 44px; padding-inline: .5rem; margin-top: .35rem; font-size: .75rem; }
+}
