@@ -1,3 +1,4 @@
+# Include the two database and session helpers imported by the verified production routes.
 name: Home production pilot
 on:
   push:
